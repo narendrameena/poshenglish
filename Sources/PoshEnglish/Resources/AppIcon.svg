@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="glass" x1="128" y1="86" x2="896" y2="960" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#C6EEE0"/>
+      <stop offset=".55" stop-color="#74C9B0"/>
+      <stop offset="1" stop-color="#3F9C8A"/>
+    </linearGradient>
+    <radialGradient id="light" cx="0" cy="0" r="1" gradientTransform="translate(298 196) rotate(50) scale(640)">
+      <stop stop-color="#FFFFFF" stop-opacity=".7"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="170%">
+      <feDropShadow dx="0" dy="20" stdDeviation="20" flood-color="#1D5E51" flood-opacity=".35"/>
+    </filter>
+  </defs>
+  <rect x="68" y="68" width="888" height="888" rx="230" fill="url(#glass)"/>
+  <rect x="68" y="68" width="888" height="888" rx="230" fill="url(#light)"/>
+  <path d="M68 298a230 230 0 0 1 230-230h428a230 230 0 0 1 230 230v94C640 332 358 410 68 598z" fill="#FFFFFF" fill-opacity=".16"/>
+  <rect x="89" y="89" width="846" height="846" rx="209" fill="none" stroke="#FFFFFF" stroke-opacity=".55" stroke-width="10"/>
+  <g filter="url(#soft)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M410 708V367h136a124 124 0 0 1 0 248H410" stroke="#FFFFFF" stroke-width="86"/>
+    <path d="M350 819q162 64 324 0" stroke="#EFFFF9" stroke-opacity=".9" stroke-width="38"/>
+  </g>
+  <circle cx="418" cy="239" r="26" fill="#FFFFFF" fill-opacity=".9"/>
+  <circle cx="516" cy="209" r="30" fill="#FFFFFF"/>
+  <circle cx="614" cy="239" r="26" fill="#FFFFFF" fill-opacity=".9"/>
+</svg>

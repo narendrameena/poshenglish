@@ -1,0 +1,18 @@
+# Build products
+.build/
+dist/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+
+# Scratch used while building and testing (self-test findings, logs, preview notes)
+.runner/
+
+# Local leftovers that are not part of the app
+_backup_before_redesign/
+_removed_from_build/
+PoshEnglish Build Helper.command
+
+# macOS
+.DS_Store
