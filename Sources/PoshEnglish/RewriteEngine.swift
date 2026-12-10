@@ -26,31 +26,96 @@ enum RewriteEngine {
         let analyser = LocalWritingAnalyser()
         let modelReady = AppleIntelligence.isAvailable
         var outcome = Outcome()
-        for part in parts(of: text) {
+        // A paragraph at a time. Only the words of a paragraph are rewritten;
+        // its indentation, its list mark and the line breaks round it go
+        // back exactly as they were, so the layout stays the writer's own.
+        // What is not prose (code, a heading, a quotation, a signature) is
+        // passed through untouched, and a line of a few words, such as a
+        // greeting or a sign-off, is tidied without being reworded.
+        let units = TextLayout.units(of: text)
+        let onlyOne = units.filter { $0.kind != .blank }.count == 1
+        for unit in units {
             if Task.isCancelled { break }
-            let core = part.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !core.isEmpty else {
-                outcome.text += part.joiner + part.text
+            // A single line was handed over to be rewritten, whatever it is.
+            guard unit.isProse || (onlyOne && unit.kind != .blank) else {
+                var tidy: String?
+                if unit.kind == .brief {
+                    tidy = await tidied(unit.body, style: style, tone: tone, modelReady: modelReady)
+                }
+                if Task.isCancelled { break }
+                outcome.text += tidy.map { TextLayout.rendering(unit, with: $0) } ?? unit.original
+                if tidy != nil {
+                    progress(outcome.text)
+                }
                 continue
             }
-            let leading = String(part.text.prefix(while: \.isWhitespace))
-            let trailing = String(part.text.reversed().prefix(while: \.isWhitespace).reversed())
+            var words = ""
+            // A very long paragraph is taken a few sentences at a time.
+            let pieces = parts(of: unit.body)
+            for part in pieces {
+                if Task.isCancelled { break }
+                let core = part.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !core.isEmpty else {
+                    words += part.joiner + part.text
+                    continue
+                }
+                let leading = String(part.text.prefix(while: \.isWhitespace))
+                let trailing = String(part.text.reversed().prefix(while: \.isWhitespace).reversed())
 
-            var rewritten: String?
-            if modelReady {
-                rewritten = await AppleIntelligence.alternatives(for: core, style: style, tone: tone).first
+                var rewritten: String?
+                if modelReady {
+                    rewritten = await AppleIntelligence.alternatives(
+                        for: core,
+                        style: style,
+                        tone: tone,
+                        withinLonger: !onlyOne || pieces.count > 1
+                    ).first
+                }
+                if Task.isCancelled { break }
+                if rewritten != nil {
+                    outcome.usedModel = true
+                } else {
+                    outcome.usedRules = true
+                    rewritten = byRules(core, style: style, tone: tone, analyser: analyser)
+                }
+                words += part.joiner + leading + (rewritten ?? core) + trailing
             }
             if Task.isCancelled { break }
-            if rewritten != nil {
-                outcome.usedModel = true
-            } else {
-                outcome.usedRules = true
-                rewritten = byRules(core, style: style, tone: tone, analyser: analyser)
-            }
-            outcome.text += part.joiner + leading + (rewritten ?? core) + trailing
+            outcome.text += TextLayout.rendering(unit, with: words)
             progress(outcome.text)
         }
         return outcome
+    }
+
+    /// A line of a few words (a greeting, a sign-off, a short item in a
+    /// list) put right without being reworded. The rules see to its
+    /// wording; a careful proofread, which keeps to the writer's own words,
+    /// sees to its capitals and spelling. Such a line is never handed to
+    /// the model to rewrite freely: asked to rewrite "hi sam", a model is
+    /// apt to answer it. Nil for the styles that reword or shorten, which
+    /// have no business with a greeting, and when nothing changes.
+    static func tidied(
+        _ words: String,
+        style: RewriteStyle,
+        tone: WritingTone,
+        modelReady: Bool
+    ) async -> String? {
+        let manner: WritingTone
+        switch style {
+        case .polish: manner = tone
+        case .friendlier: manner = .friendly
+        case .moreFormal: manner = .formal
+        case .rephrase, .shorten: return nil
+        }
+        var result = LocalWritingAnalyser().rewrite(words, tone: manner)
+        if modelReady, AppleIntelligence.isAvailable, var checked = await AppleIntelligence.proofread(result) {
+            // No full stop is added to a greeting or to an item in a list.
+            if let last = result.last, !".!?…".contains(last), let end = checked.last, ".!?".contains(end) {
+                checked.removeLast()
+            }
+            result = checked
+        }
+        return result == words ? nil : result
     }
 
     /// The instant, rule-based version of each style.

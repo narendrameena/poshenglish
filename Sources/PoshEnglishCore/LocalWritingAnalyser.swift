@@ -17,13 +17,13 @@ public struct LocalWritingAnalyser: Sendable {
         options: AnalysisOptions = AnalysisOptions(),
         supplementary: [WritingSuggestion] = []
     ) -> WritingAnalysis {
-        let rules = ruleSuggestions(in: text, tone: tone, ignoredWords: ignoredWords)
-        let spelling = spellingSuggestions(in: text, ignoredWords: ignoredWords)
-        let grammar = grammarSuggestions(in: text)
+        let rules = keepingLines(ruleSuggestions(in: text, tone: tone, ignoredWords: ignoredWords), in: text)
+        let spelling = keepingLines(spellingSuggestions(in: text, ignoredWords: ignoredWords), in: text)
+        let grammar = keepingLines(grammarSuggestions(in: text), in: text)
         let builtIn = resolveOverlaps(rules + spelling + grammar)
         let resolved = supplementary.isEmpty
             ? builtIn
-            : merging(supplementary, into: builtIn, length: text.utf16.count)
+            : merging(keepingLines(supplementary, in: text), into: builtIn, length: text.utf16.count)
         let phraseLevel = options.disabledCategories.isEmpty
             ? resolved
             : resolved.filter { !options.disabledCategories.contains($0.category) }
@@ -46,7 +46,7 @@ public struct LocalWritingAnalyser: Sendable {
 
     public func rewrite(_ text: String, tone: WritingTone = .poshPolite) -> String {
         let suggestions = resolveOverlaps(
-            ruleSuggestions(in: text, tone: tone, ignoredWords: [])
+            keepingLines(ruleSuggestions(in: text, tone: tone, ignoredWords: []), in: text)
         ).filter { !$0.isAdvisory }
         return applying(suggestions, to: text)
     }
@@ -60,11 +60,39 @@ public struct LocalWritingAnalyser: Sendable {
         ignoredWords: Set<String> = []
     ) -> String {
         let fixes = resolveOverlaps(
-            ruleSuggestions(in: text, tone: tone, ignoredWords: ignoredWords)
-                + spellingSuggestions(in: text, ignoredWords: ignoredWords)
-                + grammarSuggestions(in: text)
+            keepingLines(
+                ruleSuggestions(in: text, tone: tone, ignoredWords: ignoredWords)
+                    + spellingSuggestions(in: text, ignoredWords: ignoredWords)
+                    + grammarSuggestions(in: text),
+                in: text
+            )
         ).filter { !$0.isAdvisory }
         return applying(fixes, to: text)
+    }
+
+    /// The layout of a text is the writer's own. A suggestion that would
+    /// take away a line break, or add one, is left out: nothing offered may
+    /// run two lines or two paragraphs together.
+    private func keepingLines(_ suggestions: [WritingSuggestion], in text: String) -> [WritingSuggestion] {
+        let source = text as NSString
+        func lineBreaks(in words: NSString) -> Int {
+            var count = 0
+            for index in 0..<words.length where Self.isLineBreak(words.character(at: index)) {
+                count += 1
+            }
+            return count
+        }
+        return suggestions.filter { suggestion in
+            guard suggestion.range.location != NSNotFound,
+                  suggestion.range.location >= 0,
+                  NSMaxRange(suggestion.range) <= source.length else { return true }
+            return lineBreaks(in: source.substring(with: suggestion.range) as NSString)
+                == lineBreaks(in: suggestion.replacement as NSString)
+        }
+    }
+
+    private static func isLineBreak(_ unit: unichar) -> Bool {
+        unit == 10 || unit == 13 || unit == 0x0B || unit == 0x0C || unit == 0x85 || unit == 0x2028 || unit == 0x2029
     }
 
     public func transform(_ text: String, mode: WritingMode) -> String {
@@ -259,7 +287,7 @@ public struct LocalWritingAnalyser: Sendable {
 
         // Repeated words: "the the", or a longer run of the same word, as one suggestion.
         if let regex = RegexCache.shared.regex(
-            "\\b([A-Za-z]+)(?:\\s+\\1\\b)+",
+            "\\b([A-Za-z]+)(?:[ \\t\\u00A0]+\\1\\b)+",
             options: [.caseInsensitive]
         ) {
             for match in regex.matches(in: text, range: whole) {
@@ -628,16 +656,27 @@ public struct LocalWritingAnalyser: Sendable {
             scheme: .tokenType,
             options: []
         ) { _, range, _ in
-            var start = range.location
-            var end = NSMaxRange(range)
-            while start < end, Self.isSpace(source.character(at: start)) {
-                start += 1
-            }
-            while end > start, Self.isSpace(source.character(at: end - 1)) {
-                end -= 1
-            }
-            if end > start {
-                ranges.append(NSRange(location: start, length: end - start))
+            // A sentence stops at the end of its line. Whatever is done to a
+            // sentence can then never run two lines together.
+            var lineStart = range.location
+            let limit = NSMaxRange(range)
+            while lineStart < limit {
+                var lineEnd = lineStart
+                while lineEnd < limit, !Self.isLineBreak(source.character(at: lineEnd)) {
+                    lineEnd += 1
+                }
+                var start = lineStart
+                var end = lineEnd
+                while start < end, Self.isSpace(source.character(at: start)) {
+                    start += 1
+                }
+                while end > start, Self.isSpace(source.character(at: end - 1)) {
+                    end -= 1
+                }
+                if end > start {
+                    ranges.append(NSRange(location: start, length: end - start))
+                }
+                lineStart = lineEnd + 1
             }
         }
         return ranges
@@ -889,23 +928,54 @@ public struct LocalWritingAnalyser: Sendable {
     }
 
     private func shorten(_ text: String) -> String {
-        var result = rewrite(text, tone: .poshPolite)
-        let omissions = [
-            "\\bjust\\b", "\\breally\\b", "\\bvery\\b", "\\bactually\\b", "\\bbasically\\b",
-            "\\bI think that\\b", "\\bin order to\\b", "\\bat this point in time\\b"
-        ]
-        for pattern in omissions {
-            if let expression = try? NSRegularExpression(pattern: pattern, options: .caseInsensitive) {
-                result = expression.stringByReplacingMatches(
-                    in: result,
-                    range: NSRange(result.startIndex..., in: result),
+        let polite = rewrite(text, tone: .poshPolite)
+        // Line by line. The words of a line are shortened; its indentation,
+        // the spaces after it and its line break stay exactly as they are,
+        // so nothing is ever run together. A line with nothing to take out
+        // is not touched at all.
+        var result = ""
+        var start = polite.startIndex
+        while start < polite.endIndex {
+            let rest = polite[start...]
+            let breakAt = rest.firstIndex(where: { $0.isNewline })
+            let line = breakAt.map { rest[..<$0] } ?? rest
+            let indent = String(line.prefix(while: { $0.isWhitespace }))
+            let remainder = line.dropFirst(indent.count)
+            let after = String(remainder.reversed().prefix(while: { $0.isWhitespace }).reversed())
+            let words = String(remainder.dropLast(after.count))
+            var shorter = words
+            for pattern in Self.omissions {
+                guard let expression = RegexCache.shared.regex(pattern, options: [.caseInsensitive]) else { continue }
+                shorter = expression.stringByReplacingMatches(
+                    in: shorter,
+                    range: NSRange(shorter.startIndex..., in: shorter),
                     withTemplate: " "
                 )
             }
+            if shorter != words {
+                // Taking a word out leaves a gap where it was.
+                shorter = shorter
+                    .replacingOccurrences(of: #"[ \t]{2,}"#, with: " ", options: .regularExpression)
+                    .trimmingCharacters(in: .whitespaces)
+            }
+            result += indent + shorter + after
+            if let breakAt {
+                result.append(polite[breakAt])
+                start = polite.index(after: breakAt)
+            } else {
+                start = polite.endIndex
+            }
         }
-        result = result.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
+        return result
     }
+
+    /// Words that add length and little else. "Very" stays where taking it
+    /// out would leave no English behind: "thank you very much", "very well".
+    private static let omissions = [
+        "\\bjust\\b(?!\\s+(?:now|about)\\b)", "\\breally\\b", "\\bvery\\b(?!\\s+(?:much|well|best|least|same)\\b)",
+        "\\bactually\\b", "\\bbasically\\b",
+        "\\bI think that\\b", "\\bin order to\\b", "\\bat this point in time\\b"
+    ]
 }
 
 // MARK: - Rules

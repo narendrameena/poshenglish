@@ -64,7 +64,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // With the reasons on show, for this preview only.
                 settings.notesForNow = true
             }
-            if note.contains("bar") || note.contains("select") || note.contains("signs") {
+            if note.contains("layout") {
+                // The Rewrite tab alone, with a message of several
+                // paragraphs rewritten and its layout kept.
+                showLayoutPreview()
+            } else if note.contains("bar") || note.contains("select") || note.contains("signs") {
                 // Only the overlays, left on show to be tried by hand: the bar,
                 // underlines, card and panel; or the tab and card for selected
                 // words; or the P signs with a sentence's card open.
@@ -242,8 +246,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// In the development tree only: the words of `.runner/preview-theme.txt`,
     /// which name a theme to preview, `bar` for the overlays alone,
-    /// `select` for the tab and card that go with selected words, or `signs`
-    /// for the P signs at the start of sentences; `glass` beside any of
+    /// `select` for the tab and card that go with selected words, `signs`
+    /// for the P signs at the start of sentences, or `layout` for the
+    /// Rewrite tab keeping the layout of a message; `glass` beside any of
     /// these shows them in the glass look, and `notes` with the reasons on
     /// show.
     private func previewNote() -> [String] {
@@ -251,6 +256,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
               let data = try? Data(contentsOf: file), data.count <= 200,
               let text = String(data: data, encoding: .utf8) else { return [] }
         return text.split(whereSeparator: \.isWhitespace).map(String.init)
+    }
+
+    /// For checking that a text keeps its layout: the Rewrite tab with a
+    /// message of several paragraphs and an indented list rewritten, and a
+    /// long paragraph waiting in the message box.
+    private func showLayoutPreview() {
+        let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        let chat = MainWindowController(systemMonitor: systemMonitor)
+        chat.window?.setFrameOrigin(NSPoint(x: visible.minX + 130, y: visible.minY + 110))
+        chat.window?.orderFront(nil)
+        chat.previewLayout()
+        previewControllers.append(chat)
     }
 
     /// For checking the look: the Draft tab (in dark and light, or in the

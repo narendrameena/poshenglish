@@ -14,7 +14,8 @@ enum ScenePicture {
               !name.isEmpty, name.count <= 40,
               name.allSatisfy({ ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" }) else { return }
         let url = folder.appendingPathComponent(name + ".png")
-        let numbers = (NSWindow.windowNumbers(options: []) ?? []).reversed()
+        // On whichever desktop they are: the preview may open on another one.
+        let numbers = (NSWindow.windowNumbers(options: [.allSpaces]) ?? []).reversed()
         let windows = numbers
             .compactMap { NSApp.window(withWindowNumber: $0.intValue) }
             .filter { $0.isVisible && $0.alphaValue > 0 && $0.contentView != nil }
