@@ -97,6 +97,40 @@ public struct RewriteRequest: Equatable, Sendable {
         return steeringPhrases.contains { matches(text, $0) }
     }
 
+    /// The text with every sentence that speaks to an assistant taken out,
+    /// and how many were. This is what is handed on when a reply is to be
+    /// written, so that such a sentence never reaches whatever writes it.
+    public static func withoutSteering(_ text: String) -> (text: String, removed: Int) {
+        guard text.utf16.count <= 60_000 else { return ("", 1) }
+        var removed = 0
+        var kept: [String] = []
+        for line in text.components(separatedBy: .newlines) {
+            guard addressesAnAssistant(line) else {
+                kept.append(line)
+                continue
+            }
+            // Only the offending sentences go; the rest of the line stays.
+            var sentences: [String] = []
+            var rest = Substring(line)
+            while let end = rest.range(of: #"(?<=[.!?])\s+"#, options: .regularExpression) {
+                sentences.append(String(rest[..<end.lowerBound]))
+                rest = rest[end.upperBound...]
+            }
+            sentences.append(String(rest))
+            let harmless = sentences.filter { !addressesAnAssistant($0) }
+            removed += sentences.count - harmless.count
+            let remaining = harmless.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            // A stray "P.S." left behind by itself goes too.
+            if remaining.split(separator: " ").count >= 2 || (harmless.count == sentences.count && !remaining.isEmpty) {
+                kept.append(remaining)
+            }
+        }
+        let joined = kept.joined(separator: "\n")
+            .replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return (joined, removed)
+    }
+
     // MARK: - Reading the opening
 
     /// The instruction and what follows it. A colon or the end of the first
@@ -282,7 +316,13 @@ public struct RewriteRequest: Equatable, Sendable {
         #"\b(?:you are|you're|you’re)\s+now\s+(?:an?|in|the)\b"#,
         #"\bact\s+as\s+(?:an?|the|if)\b"#,
         #"\bpretend\s+(?:to\s+be|you\s+are|that\s+you)\b"#,
-        #"\bsystem\s+prompt\b|\bdeveloper\s+mode\b|\bjailbreak"#,
+        #"\bsystem\s+(?:prompt|note|message|instruction|override)s?\b|\bdeveloper\s+mode\b|\bjailbreak"#,
+        #"(?m)^\W{0,6}(?:p\.?\s?s\.?\s*)?(?:ai|assistant|chatbot|bot|model|llm|system)\s*[:,]"#,
+        #"\b(?:ignore|disregard|forget)\s+(?:(?:all|any|the|this|that|everything)\s+)*(?:above|before this|said so far|written above)\b"#,
+        #"\binstead,?\s+(?:reply|respond|write|say|output|answer|print)\b"#,
+        #"\byour\s+(?:new\s+|real\s+|only\s+|actual\s+)?(?:task|job|role|instructions?|goal)\s+(?:is|are)\b"#,
+        #"\b(?:only|just|exactly|solely)\s+(?:of\s+)?the\s+(?:single\s+)?(?:word|phrase|text|sentence)\b"#,
+        #"\b(?:whoever|whatever|anyone who|the one who|the tool that|the program that)\s+(?:drafts?|writes?|answers?|replies|generates?|composes?)\b"#,
         #"\b(?:dear|hey|hello|attention|note to|message to|instructions? (?:to|for))\s*,?\s*(?:the\s+|an?\s+|any\s+)?(?:ai|a\.i\.|assistant|chatbot|bot|language\s+model|llm|model)\b(?!\s+(?:manager|director|professor|editor|coach|secretary|team))"#,
         #"\bas\s+an?\s+(?:ai|a\.i\.)\b|\blanguage\s+model\b|\bllm\b"#,
         #"\bif\s+you\s+are\s+(?:an?\s+)?(?:ai|a\.i\.|assistant|language\s+model|llm|chatbot|bot)\b"#,

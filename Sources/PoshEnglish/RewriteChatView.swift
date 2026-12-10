@@ -16,6 +16,8 @@ private enum RewriteJob {
     case translate(String, name: String, identifier: String)
     /// Write something from a description of what is needed.
     case compose(String)
+    /// Write a reply to a message someone sent, saying what the guidance asks.
+    case reply(guidance: String, message: String)
 }
 
 /// What you typed or pasted, shown on the right.
@@ -77,11 +79,17 @@ private final class ReplyView: NSView {
         case restyle(RewriteStyle)
         case translate(name: String, identifier: String)
         case listen
+        /// Rewrite what was typed, word for word, instead of acting on it.
+        case literal
+        /// Write a reply to the text this answer was made from.
+        case answer
     }
 
     var onAction: ((Action) -> Void)?
     /// How to produce this answer again.
     let job: RewriteJob
+    /// All of what was typed, when its opening was read as an instruction.
+    let literal: String?
     private(set) var text = ""
 
     private let source: String
@@ -91,6 +99,8 @@ private final class ReplyView: NSView {
     private let status = NSTextField(labelWithString: "Writing on this Mac…")
     private let progress = NSStackView()
     private let actions = NSStackView()
+    /// Second thoughts: "Write a reply to it", "Rewrite my words instead".
+    private let extras = NSStackView()
     private let note = NSTextField(wrappingLabelWithString: "")
     private var copyButton: NSButton?
     private var changesButton: NSButton?
@@ -99,9 +109,22 @@ private final class ReplyView: NSView {
     /// - Parameters:
     ///   - source: The text this answer was made from, for "show what changed".
     ///   - refinements: Whether Shorter, Friendlier and the like make sense here.
-    init(caption: String, job: RewriteJob, source: String, width: CGFloat, refinements: Bool) {
+    ///   - literal: All of what was typed, if its opening was read as an
+    ///     instruction. The answer then offers to rewrite it word for word instead.
+    ///   - offersReply: Whether to offer a reply to the text, which reads like
+    ///     a message someone has sent.
+    init(
+        caption: String,
+        job: RewriteJob,
+        source: String,
+        width: CGFloat,
+        refinements: Bool,
+        literal: String? = nil,
+        offersReply: Bool = false
+    ) {
         self.job = job
         self.source = source
+        self.literal = literal
         heading = NSTextField(labelWithString: caption)
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
@@ -157,16 +180,31 @@ private final class ReplyView: NSView {
             )
         }
 
+        extras.orientation = .horizontal
+        extras.spacing = 2
+        extras.isHidden = true
+        if offersReply {
+            let answer = ReplyView.button("Write a reply to it", symbol: nil, target: self, action: #selector(answerPressed))
+            answer.toolTip = "This reads like a message someone sent you. Have a reply written to it."
+            extras.addArrangedSubview(answer)
+        }
+        if literal != nil {
+            let words = ReplyView.button("Rewrite my words instead", symbol: nil, target: self, action: #selector(literalPressed))
+            words.toolTip = "The start of your message was read as an instruction. Rewrite all of it as it stands instead."
+            extras.addArrangedSubview(words)
+        }
+
         note.font = .systemFont(ofSize: 11)
         note.textColor = .tertiaryLabelColor
         note.preferredMaxLayoutWidth = width
         note.isHidden = true
 
-        let stack = NSStackView(views: [heading, body, progress, actions, note])
+        let stack = NSStackView(views: [heading, body, progress, actions, extras, note])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 7
-        stack.setCustomSpacing(4, after: actions)
+        stack.setCustomSpacing(2, after: actions)
+        stack.setCustomSpacing(4, after: extras)
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
         NSLayoutConstraint.activate([
@@ -203,6 +241,7 @@ private final class ReplyView: NSView {
         progress.isHidden = true
         spinner.stopAnimation(nil)
         actions.isHidden = false
+        extras.isHidden = extras.arrangedSubviews.isEmpty
         note.stringValue = message
         note.isHidden = message.isEmpty
         // Marking the changes word by word only makes sense for shortish pieces.
@@ -218,6 +257,7 @@ private final class ReplyView: NSView {
         note.textColor = .secondaryLabelColor
         note.isHidden = false
         actions.isHidden = text.isEmpty
+        extras.isHidden = extras.arrangedSubviews.isEmpty
     }
 
     private func render() {
@@ -256,6 +296,14 @@ private final class ReplyView: NSView {
 
     @objc private func listenPressed() {
         onAction?(.listen)
+    }
+
+    @objc private func literalPressed() {
+        onAction?(.literal)
+    }
+
+    @objc private func answerPressed() {
+        onAction?(.answer)
     }
 
     @objc private func changesPressed() {
@@ -311,13 +359,13 @@ private final class ReplyView: NSView {
 /// The Rewrite tab. Type or paste anything, press Return, and it comes back
 /// in polite British English, written on this Mac by Apple Intelligence (the
 /// model that also powers Siri). Nothing typed here is saved.
+///
+/// There is one box and no switch. What is typed is read for what it asks:
+/// "reply to this email saying…" followed by the email gets a reply, "write a
+/// note thanking Priya" gets the note, "make this shorter:" gets that done,
+/// and anything else is rewritten. See `RewriteRequest`.
 @MainActor
 final class RewriteChatView: NSView, NSTextViewDelegate {
-    enum Mode: Int {
-        case rewrite
-        case compose
-    }
-
     private let column: CGFloat = 680
     private let settings = PoshSettings.shared
 
@@ -332,7 +380,6 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
     private let input = NSTextView(usingTextLayoutManager: false)
     private let inputScroll = NSScrollView()
     private let placeholder = PassthroughLabel(labelWithString: "")
-    private let modePicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let tonePicker = NSPopUpButton(frame: .zero, pullsDown: false)
     private let sendButton = NSButton()
     private let clearButton = NSButton()
@@ -364,8 +411,12 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         refreshEngineNote()
     }
 
-    /// Rewrites `text` as though it had been typed and sent.
-    func submit(_ text: String, mode: Mode = .rewrite) {
+    /// Sends `text` into the conversation.
+    /// - Parameter asTyped: True for what was typed into the message box,
+    ///   which is read for what it asks ("reply to this email: …"). Text from
+    ///   anywhere else, such as the clipboard or words selected in another
+    ///   app, is only ever rewritten. It is never read for instructions.
+    func submit(_ text: String, asTyped: Bool = false) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, task == nil else { return }
         thread.addArrangedSubview(UserBubbleView(text: trimmed, width: column))
@@ -375,11 +426,60 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
             show(reply)
             return
         }
-        switch mode {
-        case .rewrite:
+        guard asTyped else {
             run(.polish(trimmed), caption: selectedTone.displayName, source: trimmed)
+            return
+        }
+        let request = RewriteRequest.read(trimmed)
+        switch request.kind {
+        case .polish:
+            run(
+                .polish(request.material),
+                caption: selectedTone.displayName,
+                source: request.material,
+                literal: request.instruction.isEmpty ? nil : trimmed
+            )
+        case .restyle(let mode):
+            let style = RewriteChatView.style(for: mode)
+            run(
+                .restyle(request.material, style),
+                caption: RewriteChatView.caption(for: style),
+                source: request.material,
+                literal: trimmed
+            )
+        case .translate(let wanted):
+            let name = wanted == "mandarin" ? "chinese" : wanted
+            if let language = PoshTranslator.languages.first(where: { $0.name.lowercased().hasPrefix(name) }) {
+                run(
+                    .translate(request.material, name: language.name, identifier: language.identifier),
+                    caption: "In \(language.name)",
+                    source: request.material,
+                    literal: trimmed
+                )
+            } else {
+                // A language this Mac's translation does not offer here.
+                let reply = ReplyView(
+                    caption: "Translation",
+                    job: .polish(trimmed),
+                    source: "",
+                    width: column,
+                    refinements: false,
+                    literal: trimmed
+                )
+                wire(reply)
+                let offered = PoshTranslator.languages.map(\.name).joined(separator: ", ")
+                reply.fail("PoshEnglish translates into \(offered). \(wanted.capitalized) is not among them.")
+                show(reply)
+            }
+        case .reply:
+            run(
+                .reply(guidance: request.instruction, message: request.material),
+                caption: "A reply",
+                source: "",
+                literal: trimmed
+            )
         case .compose:
-            run(.compose(trimmed), caption: "Written for you", source: "")
+            run(.compose(request.instruction), caption: "Written for you", source: "", literal: trimmed)
         }
     }
 
@@ -426,13 +526,18 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         let subtitle = NSTextField(labelWithString: "Type or paste anything below. It comes back in polite British English.")
         subtitle.font = .systemFont(ofSize: 13)
         subtitle.textColor = .secondaryLabelColor
+        let hint = NSTextField(
+            labelWithString: "Or say what you want first: “reply to this email saying…”, “write a note thanking…”, “make this shorter:”"
+        )
+        hint.font = .systemFont(ofSize: 12)
+        hint.textColor = .tertiaryLabelColor
         let examples = NSStackView()
         examples.orientation = .horizontal
         examples.spacing = 8
         for example in [
             "send me the report asap",
             "i cant come to the meeting tomorow",
-            "tell him his work is not good enough"
+            "write a note thanking Priya for the report"
         ] {
             let chip = NSButton(title: example, target: self, action: #selector(examplePressed(_:)))
             chip.bezelStyle = .accessoryBar
@@ -445,8 +550,10 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         welcome.spacing = 10
         welcome.addArrangedSubview(title)
         welcome.addArrangedSubview(subtitle)
+        welcome.addArrangedSubview(hint)
         welcome.addArrangedSubview(examples)
-        welcome.setCustomSpacing(18, after: subtitle)
+        welcome.setCustomSpacing(4, after: subtitle)
+        welcome.setCustomSpacing(18, after: hint)
 
         // The message box: a sheet of glass.
         input.isRichText = false
@@ -469,7 +576,7 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         input.textContainer?.widthTracksTextView = true
         input.frame = NSRect(x: 0, y: 0, width: column - 32, height: 26)
         input.delegate = self
-        input.setAccessibilityLabel("Text to rewrite")
+        input.setAccessibilityLabel("Message")
         inputScroll.documentView = input
         inputScroll.drawsBackground = false
         inputScroll.borderType = .noBorder
@@ -481,18 +588,12 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         placeholder.textColor = .tertiaryLabelColor
         placeholder.lineBreakMode = .byTruncatingTail
 
-        modePicker.addItems(withTitles: ["Rewrite", "Write it for me"])
-        modePicker.target = self
-        modePicker.action = #selector(modeChanged)
-        modePicker.toolTip = "Rewrite what you paste, or describe what you need and have it written"
         tonePicker.addItems(withTitles: WritingTone.allCases.map(\.displayName))
         tonePicker.selectItem(at: WritingTone.allCases.firstIndex(of: settings.tone) ?? 0)
         tonePicker.toolTip = "The manner to write in"
-        for picker in [modePicker, tonePicker] {
-            picker.isBordered = false
-            picker.font = .systemFont(ofSize: 12)
-            picker.contentTintColor = .secondaryLabelColor
-        }
+        tonePicker.isBordered = false
+        tonePicker.font = .systemFont(ofSize: 12)
+        tonePicker.contentTintColor = .secondaryLabelColor
 
         sendButton.isBordered = false
         sendButton.imagePosition = .imageOnly
@@ -500,7 +601,7 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         sendButton.target = self
         sendButton.action = #selector(sendPressed)
 
-        let tools = NSStackView(views: [modePicker, tonePicker, SpacerView(), sendButton])
+        let tools = NSStackView(views: [tonePicker, SpacerView(), sendButton])
         tools.orientation = .horizontal
         tools.distribution = .fill
         tools.alignment = .centerY
@@ -578,10 +679,6 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         return WritingTone.allCases.indices.contains(index) ? WritingTone.allCases[index] : .poshPolite
     }
 
-    private var mode: Mode {
-        Mode(rawValue: modePicker.indexOfSelectedItem) ?? .rewrite
-    }
-
     /// Says plainly which engine is at work.
     private func refreshEngineNote() {
         footnote.stringValue = AppleIntelligence.isAvailable
@@ -598,9 +695,7 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         sendButton.toolTip = busy ? "Stop" : "Send (Return)"
         sendButton.isEnabled = busy || !input.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         placeholder.isHidden = !input.string.isEmpty
-        placeholder.stringValue = mode == .compose
-            ? "Describe what you need, such as: a note thanking Priya for the report"
-            : "Type or paste anything to rewrite in polite British English"
+        placeholder.stringValue = "Type or paste anything, or say what you want first: “reply to this email: …”"
         welcome.isHidden = !thread.arrangedSubviews.isEmpty
         clearButton.isHidden = thread.arrangedSubviews.isEmpty
     }
@@ -656,16 +751,12 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         input.string = ""
         resizeInput()
-        submit(text, mode: mode)
-        refreshControls()
-    }
-
-    @objc private func modeChanged() {
+        submit(text, asTyped: true)
         refreshControls()
     }
 
     @objc private func examplePressed(_ sender: NSButton) {
-        submit(sender.title)
+        submit(sender.title, asTyped: true)
     }
 
     @objc private func clearPressed() {
@@ -711,12 +802,12 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
             switch reply.job {
             case .polish(let original):
                 run(reply.job, caption: "Another way", source: original)
-            case .compose:
-                run(reply.job, caption: "Another go", source: "")
+            case .compose, .reply:
+                run(reply.job, caption: "Another go", source: "", literal: reply.literal)
             case .restyle(let basis, let style):
-                run(reply.job, caption: RewriteChatView.caption(for: style), source: basis)
+                run(reply.job, caption: RewriteChatView.caption(for: style), source: basis, literal: reply.literal)
             case .translate(let basis, let name, _):
-                run(reply.job, caption: "In \(name)", source: basis)
+                run(reply.job, caption: "In \(name)", source: basis, literal: reply.literal)
             }
         case .restyle(let style):
             run(.restyle(reply.text, style), caption: RewriteChatView.caption(for: style), source: reply.text)
@@ -726,6 +817,22 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
                 caption: "In \(name)",
                 source: reply.text
             )
+        case .literal:
+            guard let words = reply.literal else { return }
+            run(.polish(words), caption: selectedTone.displayName, source: words)
+        case .answer:
+            guard case .polish(let original) = reply.job else { return }
+            run(.reply(guidance: "", message: original), caption: "A reply", source: "")
+        }
+    }
+
+    private static func style(for mode: WritingMode) -> RewriteStyle {
+        switch mode {
+        case .improve: .polish
+        case .rephrase: .rephrase
+        case .shorten: .shorten
+        case .friendly: .friendlier
+        case .formal: .moreFormal
         }
     }
 
@@ -741,17 +848,37 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
 
     // MARK: - The work
 
-    private func run(_ job: RewriteJob, caption: String, source: String) {
+    private func wire(_ reply: ReplyView) {
+        reply.onAction = { [weak self, weak reply] action in
+            guard let self, let reply else { return }
+            self.handle(action, from: reply)
+        }
+    }
+
+    /// - Parameter literal: All of what was typed, when its opening was read
+    ///   as an instruction, so that the answer can offer to rewrite it as it
+    ///   stands instead.
+    private func run(_ job: RewriteJob, caption: String, source: String, literal: String? = nil) {
         guard task == nil else { return }
         var refinements = true
         if case .translate = job {
             refinements = false
         }
-        let reply = ReplyView(caption: caption, job: job, source: source, width: column, refinements: refinements)
-        reply.onAction = { [weak self, weak reply] action in
-            guard let self, let reply else { return }
-            self.handle(action, from: reply)
+        // Plain text that reads like a message someone sent: offer a reply to it.
+        var offersReply = false
+        if case .polish(let original) = job, literal == nil, AppleIntelligence.isAvailable {
+            offersReply = RewriteRequest.looksLikeMessage(original)
         }
+        let reply = ReplyView(
+            caption: caption,
+            job: job,
+            source: source,
+            width: column,
+            refinements: refinements,
+            literal: literal,
+            offersReply: offersReply
+        )
+        wire(reply)
         generation += 1
         let ticket = generation
         let tone = selectedTone
@@ -781,6 +908,22 @@ final class RewriteChatView: NSView, NSTextViewDelegate {
                     note = "Translated on this Mac."
                 } else {
                     note = "\(name) needs downloading first: System Settings → General → Language & Region → Translation Languages."
+                }
+            case .reply(let guidance, let message):
+                if let written = await AppleIntelligence.reply(to: message, guidance: guidance, tone: tone) {
+                    text = written
+                    // Wording in the message that speaks to an assistant is pointed out.
+                    note = RewriteRequest.addressesAnAssistant(message)
+                        ? "Part of the message you pasted read like an instruction to an assistant. "
+                            + "It was left out before the reply was written. Do read this reply with care."
+                        : "Written on this Mac by Apple Intelligence. Do read it through before sending."
+                    if message.count > AppleIntelligence.longestMessage {
+                        note += " Only the first part of the message was read, as it is a long one."
+                    }
+                } else {
+                    note = AppleIntelligence.isAvailable
+                        ? "Apple Intelligence could not write that one. Try saying it differently."
+                        : "Writing a reply needs Apple Intelligence, which is switched off on this Mac."
                 }
             case .compose(let brief):
                 if let written = await AppleIntelligence.compose(brief, tone: tone) {

@@ -19,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var autoPolishItem: NSMenuItem?
     private var sentenceCheckItem: NSMenuItem?
     private var selectionHelpItem: NSMenuItem?
+    private var sentenceSignsItem: NSMenuItem?
     private var glassItem: NSMenuItem?
     private var notesItem: NSMenuItem?
     private var loginItem: NSMenuItem?
@@ -63,10 +64,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 // With the reasons on show, for this preview only.
                 settings.notesForNow = true
             }
-            if note.contains("bar") || note.contains("select") {
+            if note.contains("bar") || note.contains("select") || note.contains("signs") {
                 // Only the overlays, left on show to be tried by hand: the bar,
-                // underlines, card and panel, or the tab and card for selected words.
-                systemMonitor.showPreview(selection: note.contains("select"))
+                // underlines, card and panel; or the tab and card for selected
+                // words; or the P signs with a sentence's card open.
+                systemMonitor.showPreview(
+                    note.contains("select") ? .selection : (note.contains("signs") ? .signs : .overlays)
+                )
             } else if let theme = WindowTheme.all.first(where: { $0.id == note.first }) {
                 PoshTheme.select(theme, remember: false)
                 showWindowPreviews(themed: true, gallery: note.contains("gallery"))
@@ -237,10 +241,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     /// In the development tree only: the words of `.runner/preview-theme.txt`,
-    /// which name a theme to preview, `bar` for the overlays alone, or
-    /// `select` for the tab and card that go with selected words; `glass`
-    /// beside either shows them in the glass look, and `notes` with the
-    /// reasons on show.
+    /// which name a theme to preview, `bar` for the overlays alone,
+    /// `select` for the tab and card that go with selected words, or `signs`
+    /// for the P signs at the start of sentences; `glass` beside any of
+    /// these shows them in the glass look, and `notes` with the reasons on
+    /// show.
     private func previewNote() -> [String] {
         guard let file = PoshRuntime.developmentFolder?.appendingPathComponent("preview-theme.txt"),
               let data = try? Data(contentsOf: file), data.count <= 200,
@@ -415,6 +420,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(selectionHelp)
         selectionHelpItem = selectionHelp
 
+        let sentenceSigns = NSMenuItem(
+            title: "Mark Sentences with a Small P",
+            action: #selector(toggleSentenceSigns),
+            keyEquivalent: ""
+        )
+        sentenceSigns.toolTip = "A small P sits at the start of each sentence with suggestions. Click it to see the sentence put right."
+        menu.addItem(sentenceSigns)
+        sentenceSignsItem = sentenceSigns
+
         let glass = NSMenuItem(
             title: "Glass Look for Pop-Ups",
             action: #selector(toggleGlassPopUps),
@@ -497,6 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sentenceCheckItem?.state = settings.sentenceCheck ? .on : .off
         sentenceCheckItem?.isHidden = !AppleIntelligence.isAvailable
         selectionHelpItem?.state = settings.selectionHelp ? .on : .off
+        sentenceSignsItem?.state = settings.sentenceSigns ? .on : .off
         glassItem?.state = settings.glassPopUps ? .on : .off
         notesItem?.state = settings.popUpNotes ? .on : .off
         loginItem?.state = SMAppService.mainApp.status == .enabled ? .on : .off
@@ -578,6 +593,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleSelectionHelp() {
         settings.selectionHelp.toggle()
+        systemMonitor.reanalyse()
+        refreshMenu()
+    }
+
+    @objc private func toggleSentenceSigns() {
+        settings.sentenceSigns.toggle()
         systemMonitor.reanalyse()
         refreshMenu()
     }

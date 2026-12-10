@@ -78,8 +78,12 @@ final class SystemWritingMonitor {
     private var lastFocusedTarget: AXUIElement?
     private var currentAnalysis: WritingAnalysis?
     private var currentSuggestions: [WritingSuggestion] = []
-    /// Whole-sentence rewrites, offered inside the card of each phrase they cover.
-    private var sentenceRewrites: [WritingSuggestion] = []
+    /// The sentences that have suggestions in them. Each gets a small P sign
+    /// at its start, and each can be put right in one go.
+    private var sentenceGroups: [SentenceGroup] = []
+    /// Where those sentences start on screen. `key` is where the sentence
+    /// starts in the text; `letter` is where its first letter is.
+    private var sentenceStarts: [(key: Int, letter: CGRect)] = []
     private var issueRects: [(UUID, CGRect)] = []
     private var lastProbe: CGRect?
     private var needsReanalysis = false
@@ -113,14 +117,24 @@ final class SystemWritingMonitor {
     private var hoveredSuggestionID: UUID?
     private var hidePopupTimer: Timer?
 
+    // The small P signs at the start of sentences
+    private let sentenceSigns = SentenceSigns()
+    /// The sentence whose card was opened from its sign. That card stays
+    /// until it is closed, rather than coming and going with the pointer.
+    private var openSign: Int?
+    /// What that card shows when it is the whole sentence put right.
+    private var openCorrection: WritingSuggestion?
+    /// The stand-in text field of the preview. Nil in ordinary use.
+    private var previewField: PreviewField?
+
     // Whole-sentence corrections from Apple Intelligence
     private let coach = SentenceCoach()
     /// A correction that arrived while a card or the panel was open waits until it closes.
     private var coachHasNews = false
     /// Where the cursor was when a misspelt word was still being typed.
     private var deferredCaret: Int?
-    /// The suggestion whose card is open; its words are highlighted.
-    private var litSuggestionID: UUID?
+    /// The suggestions whose card is open; their words are highlighted.
+    private var litSuggestionIDs = Set<UUID>()
     /// Clicking into an underlined word opens its card. These track where the
     /// cursor is resting, whether it has moved since the last check, and the
     /// card it opened.
@@ -130,6 +144,7 @@ final class SystemWritingMonitor {
 
     private let longestCheckedText = 12_000
     private let mostSuggestions = 30
+    private let mostSigns = 12
     private let permittedRoles: Set<String> = ["AXTextArea", "AXTextField", "AXComboBox"]
     private let excludedBundleIdentifiers: Set<String> = [
         // Password managers and authenticators
@@ -269,6 +284,9 @@ final class SystemWritingMonitor {
             guard let self, !self.reviewPanel.isVisible else { return }
             self.toggleReviewPanel()
         }
+        sentenceSigns.onClick = { [weak self] key in
+            self?.toggleSentenceCard(key)
+        }
     }
 
     // MARK: - Lifecycle
@@ -312,10 +330,14 @@ final class SystemWritingMonitor {
             Task { @MainActor in self?.noteActivity() }
         }
         // Letting go of the mouse is when a selection is finished, so look
-        // then rather than waiting for the next regular look. Only the fact
-        // of the click is used, never where it was.
+        // then rather than waiting for the next regular look. A click in
+        // another app also closes a card that was opened from a P sign.
+        // Only the fact of the click is used, never where it was.
         mouseUpMonitor = NSEvent.addGlobalMonitorForEvents(matching: .leftMouseUp) { [weak self] _ in
-            Task { @MainActor in self?.schedule(after: 0.12) }
+            Task { @MainActor in
+                self?.clickedElsewhere()
+                self?.schedule(after: 0.12)
+            }
         }
         noteActivity()
         onStateChange?()
@@ -592,6 +614,7 @@ final class SystemWritingMonitor {
         updateWidget(elementFrame: elementFrame)
         updateHover(in: element)
         updateSelection(in: element)
+        syncSigns()
     }
 
     /// A selection of a few words or more that has come to rest gets the
@@ -658,7 +681,9 @@ final class SystemWritingMonitor {
     }
 
     /// While typing, only the underlines that come wholly before the change
-    /// are known to be in the right place still.
+    /// are known to be in the right place still. A sentence's P sign stays
+    /// if the sentence starts before the change, since its first letter has
+    /// not moved.
     private func keepMarks(before position: Int) {
         let steady = Set(currentSuggestions.filter { NSMaxRange($0.range) < position }.map(\.id))
         issueRects.removeAll { !steady.contains($0.0) }
@@ -667,6 +692,9 @@ final class SystemWritingMonitor {
         } else {
             showUnderlines()
         }
+        let settled = Set(sentenceGroups.filter { $0.extent.location < position }.map(\.sentence.location))
+        sentenceStarts.removeAll { !settled.contains($0.key) }
+        showSigns()
     }
 
     /// How many UTF-16 units two texts share from the start.
@@ -719,6 +747,11 @@ final class SystemWritingMonitor {
     private func analyse(_ text: String, in element: AXUIElement, frame: CGRect?) {
         needsReanalysis = false
         pendingText = nil
+        if openSign != nil {
+            // A card opened from a P sign belongs to the text as it was
+            // checked last. It does not outlive that check.
+            dismissPopup()
+        }
         currentText = text
         clearFeatured()
         caretRest = nil
@@ -731,10 +764,12 @@ final class SystemWritingMonitor {
             withdrawSelection()
             currentAnalysis = nil
             currentSuggestions = []
-            sentenceRewrites = []
+            sentenceGroups = []
+            sentenceStarts = []
             issueRects = []
             lastProbe = nil
             underlines.hide()
+            sentenceSigns.hide()
             dismissPopup()
             if reviewPanel.isVisible {
                 refreshReviewPanel()
@@ -742,8 +777,10 @@ final class SystemWritingMonitor {
             return
         }
 
+        // Whole sentences are put together below, from what is left once
+        // dismissed suggestions have been taken out.
         let options = AnalysisOptions(
-            includeSentenceRewrites: text.utf16.count <= 4_000,
+            includeSentenceRewrites: false,
             disabledCategories: settings.disabledCategories
         )
         let analysis = analyser.analyse(
@@ -773,7 +810,7 @@ final class SystemWritingMonitor {
         let count = currentSuggestions.count
         statusNote = "Checking \(currentAppName): "
             + (count == 0 ? "all clear" : "\(count) \(count == 1 ? "suggestion" : "suggestions")")
-        sentenceRewrites = analysis.suggestions.filter { $0.kind == .sentence }
+        groupSentences()
         refreshMarks(in: element, frame: frame)
         if reviewPanel.isVisible {
             refreshReviewPanel()
@@ -790,6 +827,9 @@ final class SystemWritingMonitor {
     private func hideOverlays() {
         card.hide()
         underlines.hide()
+        sentenceSigns.hide()
+        previewField?.close()
+        previewField = nil
         widget.hide()
         reviewPanel.hide()
         withdrawSelection()
@@ -805,14 +845,17 @@ final class SystemWritingMonitor {
         currentViewport = nil
         currentAnalysis = nil
         currentSuggestions = []
-        sentenceRewrites = []
+        sentenceGroups = []
+        sentenceStarts = []
+        openSign = nil
+        openCorrection = nil
         issueRects = []
         lastProbe = nil
         clearFeatured()
         coach.forgetText()
         coachHasNews = false
         deferredCaret = nil
-        litSuggestionID = nil
+        litSuggestionIDs = []
         caretRest = nil
         caretArmed = false
         caretPinnedID = nil
@@ -855,6 +898,13 @@ final class SystemWritingMonitor {
     }
 
     private func updateHover(in element: AXUIElement) {
+        if openSign != nil {
+            // A card opened from a P sign has the floor until it is closed:
+            // pointing at an underline on the way to it changes nothing.
+            if card.isVisible { return }
+            // It was closed from inside, by Copy for one.
+            dismissPopup()
+        }
         guard !currentSuggestions.isEmpty else {
             card.hide()
             return
@@ -905,6 +955,8 @@ final class SystemWritingMonitor {
             refreshReviewPanel()
             reviewPanel.show(anchoredTo: widget.frame, beside: lastElementFrame)
         }
+        // Signs where the list now is step aside; where it was, they come back.
+        syncSigns()
     }
 
     private func refreshReviewPanel() {
@@ -1134,7 +1186,9 @@ final class SystemWritingMonitor {
         lastProbe = nil
         guard elementSupportsBounds else {
             issueRects = []
+            sentenceStarts = []
             underlines.hide()
+            sentenceSigns.hide()
             return
         }
         var rects: [(UUID, CGRect)] = []
@@ -1159,6 +1213,8 @@ final class SystemWritingMonitor {
         }
         issueRects = rects
         showUnderlines()
+        locateSentenceStarts(in: element, frame: frame)
+        showSigns()
     }
 
     /// Words that wrap over several lines come back from the app as one tall
@@ -1240,11 +1296,182 @@ final class SystemWritingMonitor {
             guard let suggestion = currentSuggestions.first(where: { $0.id == entry.0 }) else { continue }
             let mark = UnderlineOverlay.Mark(rect: entry.1, color: PoshTheme.color(for: suggestion.category))
             marks.append(mark)
-            if suggestion.id == litSuggestionID {
+            if litSuggestionIDs.contains(suggestion.id) {
                 lit.append(mark)
             }
         }
+        let wasHidden = !underlines.isVisible
         underlines.show(marks, highlighted: lit)
+        if wasHidden, underlines.isVisible {
+            // Fresh on screen, the underlines are in front of the signs.
+            sentenceSigns.raise()
+        }
+    }
+
+    // MARK: - Sentence signs
+
+    /// Sorts the suggestions on show into the sentences they belong to.
+    private func groupSentences() {
+        sentenceGroups = currentSuggestions.isEmpty
+            ? []
+            : analyser.sentenceGroups(for: currentSuggestions, in: currentText)
+    }
+
+    /// The whole sentence round a suggestion, put right in one go, when it
+    /// has more to mend than that one suggestion. Only what is on show goes
+    /// into it, so a suggestion that was dismissed stays dismissed.
+    private func wholeSentence(holding suggestion: WritingSuggestion) -> WritingSuggestion? {
+        guard let group = sentenceGroups.first(where: { group in
+            group.suggestions.contains { $0.id == suggestion.id }
+        }), group.fixes.count > 1,
+              let whole = analyser.correction(of: group, in: currentText),
+              whole.range != suggestion.range else { return nil }
+        return whole
+    }
+
+    /// Finds where each sentence with suggestions starts on screen. Only
+    /// sentences with an underline in view are asked about, with one
+    /// question to the app for each and no more than `mostSigns` in all.
+    private func locateSentenceStarts(in element: AXUIElement, frame: CGRect?) {
+        sentenceStarts = []
+        guard settings.sentenceSigns, !sentenceGroups.isEmpty, !issueRects.isEmpty else { return }
+        let inView = Set(issueRects.map(\.0))
+        let source = currentText as NSString
+        var asked = 0
+        for group in sentenceGroups where group.suggestions.contains(where: { inView.contains($0.id) }) {
+            guard asked < mostSigns, group.sentence.location < source.length else { break }
+            asked += 1
+            let first = source.rangeOfComposedCharacterSequence(at: group.sentence.location)
+            guard let letter = AX.bounds(for: first, in: element),
+                  letter.height >= 8, letter.height <= 90, letter.width <= 120 else { continue }
+            // The start of the sentence has to be in view itself.
+            if let frame, !frame.insetBy(dx: -4, dy: -4).contains(CGPoint(x: letter.minX, y: letter.midY)) {
+                continue
+            }
+            sentenceStarts.append((key: group.sentence.location, letter: letter))
+        }
+    }
+
+    /// Shows a P sign for each sentence start that was found. There are
+    /// none while the tab for selected words is out: one P at a time. And
+    /// a sign is left out wherever a card, the list or the bar is, so that
+    /// it never shows through or sits on top of one of them.
+    private func showSigns() {
+        guard settings.sentenceSigns, !sentenceStarts.isEmpty, !selectionAssist.isVisible else {
+            sentenceSigns.hide()
+            return
+        }
+        // Where no sign may go: under a card, the list or the bar, or on
+        // top of another sign. Two signs can only land on one spot when an
+        // app gives the same place for the start of two sentences.
+        var taken: [CGRect] = []
+        if card.isVisible { taken.append(card.frame) }
+        if reviewPanel.isVisible { taken.append(reviewPanel.frame) }
+        if widget.isVisible { taken.append(widget.frame) }
+        let signs = sentenceStarts.compactMap { start -> SentenceSigns.Sign? in
+            guard let group = sentenceGroups.first(where: { $0.sentence.location == start.key }) else {
+                return nil
+            }
+            let disc = SentenceSigns.disc(for: start.letter, in: lastElementFrame)
+            if taken.contains(where: { $0.intersects(disc.insetBy(dx: -3, dy: -3)) }) {
+                return nil
+            }
+            taken.append(disc)
+            return SentenceSigns.Sign(
+                key: start.key,
+                letter: start.letter,
+                count: group.suggestions.count,
+                isOpen: openSign == start.key
+            )
+        }
+        sentenceSigns.show(signs, in: lastElementFrame)
+    }
+
+    /// Looked at on every pass: the signs step aside for the tab for
+    /// selected words and for whatever card or list is open, and come back
+    /// when it has gone. Nothing is touched when nothing has changed.
+    private func syncSigns() {
+        if sentenceSigns.isVisible || !sentenceStarts.isEmpty {
+            showSigns()
+        }
+    }
+
+    /// A click on a sentence's P sign. Its card opens under the sentence:
+    /// the whole sentence put right when there are several things to mend,
+    /// or the one suggestion when that is all there is. A second click on
+    /// the sign closes the card again.
+    private func toggleSentenceCard(_ key: Int) {
+        if openSign == key, card.isVisible {
+            dismissPopup()
+            return
+        }
+        guard !isApplying,
+              let group = sentenceGroups.first(where: { $0.sentence.location == key }),
+              let letter = sentenceStarts.first(where: { $0.key == key })?.letter,
+              NSMaxRange(group.extent) <= (currentText as NSString).length else { return }
+        dismissPopup()
+        let anchor = sentenceAnchor(for: group, letter: letter)
+        let fixes = group.fixes
+        if fixes.count > 1, let whole = analyser.correction(of: group, in: currentText) {
+            card.show(
+                whole,
+                original: (currentText as NSString).substring(with: group.extent),
+                anchor: anchor,
+                aiAvailable: aiAvailable,
+                showsOriginal: false
+            )
+            openCorrection = whole
+            litSuggestionIDs = Set(fixes.map(\.id))
+        } else if let one = fixes.first ?? group.suggestions.first {
+            // One suggestion: its own card. When it rewrites the sentence
+            // from end to end, the sentence is not repeated struck through
+            // above it: it is right there over the card.
+            card.show(
+                one,
+                original: originalSnippet(for: one, shorten: false),
+                alternatives: SuggestionCardPanel.spellingAlternatives(for: one, in: currentText),
+                anchor: anchor,
+                aiAvailable: aiAvailable,
+                showsOriginal: one.isAdvisory || one.range.length < group.sentence.length
+            )
+            litSuggestionIDs = [one.id]
+        } else {
+            return
+        }
+        openSign = key
+        if underlines.isVisible {
+            showUnderlines()
+        }
+        showSigns()
+    }
+
+    /// Where the card for a sentence hangs from: under the sentence's last
+    /// line in view and in line with its first letter, so that the sentence
+    /// stays in sight above its correction.
+    private func sentenceAnchor(for group: SentenceGroup, letter: CGRect) -> CGRect {
+        var bottom = letter.minY
+        let whole = currentElement.flatMap { AX.bounds(for: group.sentence, in: $0) }
+            ?? previewField?.bounds(for: group.sentence)
+        if let whole, whole.height < 400, whole.minY < bottom {
+            bottom = whole.minY
+        }
+        if let frame = lastElementFrame {
+            bottom = min(letter.minY, max(bottom, frame.minY))
+        }
+        return CGRect(x: letter.minX, y: bottom, width: 1, height: letter.maxY - bottom)
+    }
+
+    /// The card that a P sign opened has gone, or is making way for another.
+    private func forgetOpenSign() {
+        openSign = nil
+        openCorrection = nil
+    }
+
+    /// A click somewhere in another app closes a card opened from a P sign.
+    private func clickedElsewhere() {
+        if openSign != nil {
+            dismissPopup()
+        }
     }
 
     // MARK: - Suggestion card
@@ -1257,12 +1484,9 @@ final class SystemWritingMonitor {
             let mouse = NSEvent.mouseLocation
             anchor = CGRect(x: mouse.x, y: mouse.y - 8, width: 1, height: 16)
         }
-        // Offer the whole sentence too, when polishing it would change more than this phrase.
-        let sentence = sentenceRewrites.first { rewrite in
-            suggestion.range.location >= rewrite.range.location
-                && NSMaxRange(suggestion.range) <= NSMaxRange(rewrite.range)
-                && rewrite.range != suggestion.range
-        }
+        forgetOpenSign()
+        // Offer the whole sentence too, when putting it right would change more than this phrase.
+        let sentence = wholeSentence(holding: suggestion)
         card.show(
             suggestion,
             original: originalSnippet(for: suggestion, shorten: false),
@@ -1272,10 +1496,12 @@ final class SystemWritingMonitor {
             aiAvailable: aiAvailable
         )
         // The words the card is about are washed with their colour.
-        litSuggestionID = suggestion.id
+        litSuggestionIDs = [suggestion.id]
         if underlines.isVisible {
             showUnderlines()
         }
+        // Any sign the card has come down over steps aside.
+        syncSigns()
     }
 
     // MARK: - Whole-message rewrites and translation
@@ -1411,12 +1637,15 @@ final class SystemWritingMonitor {
         card.hide()
         hoveredSuggestionID = nil
         caretPinnedID = nil
-        if litSuggestionID != nil {
-            litSuggestionID = nil
+        if !litSuggestionIDs.isEmpty {
+            litSuggestionIDs = []
             if underlines.isVisible {
                 showUnderlines()
             }
         }
+        forgetOpenSign()
+        // Signs that were under the card come back, and an open one closes.
+        syncSigns()
     }
 
     /// Hides a suggestion until PoshEnglish is restarted.
@@ -1424,11 +1653,26 @@ final class SystemWritingMonitor {
         if featuredOffers.contains(where: { $0.id == suggestion.id }) {
             clearFeatured()
         } else {
-            dismissedKeys.insert(dismissKey(for: suggestion))
-            currentSuggestions.removeAll { $0.id == suggestion.id }
-            issueRects.removeAll { $0.0 == suggestion.id }
+            // Dismiss on a whole sentence, opened from its P sign, means
+            // everything in that sentence.
+            var gone = [suggestion]
+            if let openSign, suggestion.id == openCorrection?.id,
+               let group = sentenceGroups.first(where: { $0.sentence.location == openSign }) {
+                gone = group.suggestions
+            }
+            let ids = Set(gone.map(\.id))
+            for item in gone {
+                dismissedKeys.insert(dismissKey(for: item))
+            }
+            currentSuggestions.removeAll { ids.contains($0.id) }
+            issueRects.removeAll { ids.contains($0.0) }
             lastProbe = nil
+            groupSentences()
+            sentenceStarts.removeAll { start in
+                !sentenceGroups.contains { $0.sentence.location == start.key }
+            }
             showUnderlines()
+            showSigns()
         }
         dismissPopup()
         if reviewPanel.isVisible {
@@ -1468,6 +1712,8 @@ final class SystemWritingMonitor {
 
         isApplying = true
         underlines.hide()
+        sentenceStarts = []
+        sentenceSigns.hide()
         dismissPopup()
         return Task { @MainActor in
             var applied = 0
@@ -1584,53 +1830,219 @@ final class SystemWritingMonitor {
         return .failed
     }
 
-    // MARK: - Preview
+    // MARK: - Preview and self-test
 
-    /// Shows the bar, underlines, card and review panel with sample text, so
-    /// the look can be checked without Accessibility access.
-    /// - Parameter selection: Shows the tab and card for selected words
-    ///   instead of the card for one suggestion.
-    func showPreview(selection: Bool = false) {
-        let sample = "Send me the favorite report in order to finish it today. i want it asap, thanks."
-        let analysis = analyser.analyse(sample, tone: .poshPolite)
+    /// What the preview puts on show.
+    enum PreviewScene {
+        /// The bar, the underlines, the P signs, a word's card and the list.
+        case overlays
+        /// The tab and the card for selected words.
+        case selection
+        /// The P signs, with the card of one of them open.
+        case signs
+    }
+
+    /// Shows the overlays over a stand-in text field with sample text in
+    /// it, so the look can be checked without Accessibility access. The
+    /// underlines and signs are placed from where the sample's words really
+    /// are, as they are in another app.
+    func showPreview(_ scene: PreviewScene = .overlays) {
+        let sample = """
+        Send me the favorite report in order to finish it today. i want it asap, thanks.
+        Did you check the color of the logo? The printer wants the final version tomorow, \
+        so the organization needs to approve it today.
+        """
+        let analysis = analyser.analyse(
+            sample,
+            tone: .poshPolite,
+            options: AnalysisOptions(includeSentenceRewrites: false)
+        )
         currentText = sample
         currentAnalysis = analysis
         currentSuggestions = analysis.suggestions.filter { $0.kind != .sentence }
-        sentenceRewrites = analysis.suggestions.filter { $0.kind == .sentence }
+        groupSentences()
         aiAvailable = AppleIntelligence.isAvailable
 
         let visible = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
-        let field = CGRect(x: visible.midX - 520, y: visible.midY - 40, width: 900, height: 110)
-        lastElementFrame = field
-        issueRects = currentSuggestions.prefix(4).enumerated().map { index, suggestion in
-            (suggestion.id, CGRect(x: field.minX + 24 + CGFloat(index) * 128, y: field.maxY - 44, width: 92, height: 18))
+        let field = PreviewField(
+            text: sample,
+            frame: CGRect(x: visible.midX - 520, y: visible.midY - 40, width: 640, height: 128)
+        )
+        previewField = field
+        lastElementFrame = field.frame
+        issueRects = currentSuggestions.compactMap { suggestion in
+            field.bounds(for: suggestion.range).map { (suggestion.id, $0) }
+        }
+        sentenceStarts = sentenceGroups.compactMap { group in
+            field.bounds(for: NSRange(location: group.sentence.location, length: 1))
+                .map { (key: group.sentence.location, letter: $0) }
         }
         showUnderlines()
-        widget.show(in: field, state: .issues(currentSuggestions.count), summary: "Preview")
-        if selection {
-            let words = CGRect(x: field.minX + 24, y: field.maxY - 44, width: 430, height: 18)
-            selectionAssist.offer(
-                "Send me the favorite report in order to finish it today.",
-                line: CGRect(x: words.minX, y: words.minY, width: 8, height: words.height),
-                bounds: words,
-                tone: .poshPolite
-            )
+        showSigns()
+        widget.show(in: field.frame, state: .issues(currentSuggestions.count), summary: "Preview")
+
+        switch scene {
+        case .selection:
+            let source = sample as NSString
+            let range = sentenceGroups.first?.sentence ?? NSRange(location: 0, length: min(56, source.length))
+            guard let line = field.bounds(for: NSRange(location: range.location, length: 1)),
+                  let words = field.bounds(for: range) else { return }
+            selectionAssist.offer(source.substring(with: range), line: line, bounds: words, tone: .poshPolite)
             selectionAssist.open()
-            return
-        }
-        refreshReviewPanel()
-        reviewPanel.show(anchoredTo: widget.frame)
-        if let first = currentSuggestions.first {
-            hoveredSuggestionID = first.id
-            showCard(for: first)
-            // Then show how Rephrase offers several wordings with a Next button.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
-                self?.card.demonstrate(.rephrase)
+            // The signs step aside for the tab.
+            showSigns()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                ScenePicture.save(named: "scene-selection")
+            }
+        case .signs:
+            // The signs by themselves, then the card of the first sentence
+            // with several things to mend, then that of the last. A picture
+            // of each is saved in the development folder.
+            let several = sentenceGroups.filter { $0.fixes.count > 1 }.map(\.sentence.location)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                ScenePicture.save(named: "scene-signs")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+                if let first = several.first {
+                    self?.toggleSentenceCard(first)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) {
+                ScenePicture.save(named: "scene-sign-open")
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { [weak self] in
+                if several.count > 1, let last = several.last {
+                    self?.toggleSentenceCard(last)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.8) {
+                ScenePicture.save(named: "scene-sign-open-later")
+            }
+        case .overlays:
+            refreshReviewPanel()
+            reviewPanel.show(anchoredTo: widget.frame, beside: lastElementFrame)
+            if let first = currentSuggestions.first {
+                hoveredSuggestionID = first.id
+                showCard(for: first)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    ScenePicture.save(named: "scene-overlays")
+                }
+                // Then show how Rephrase offers several wordings with a Next button.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 6) { [weak self] in
+                    self?.card.demonstrate(.rephrase)
+                }
+            }
+            // In the development tree, save pictures of the bar for checking.
+            if let folder = PoshRuntime.developmentFolder {
+                widget.savePreviewImages(to: folder)
             }
         }
-        // In the development tree, save pictures of the bar for checking.
-        if let folder = PoshRuntime.developmentFolder {
-            widget.savePreviewImages(to: folder)
+    }
+
+    /// For the self-test: the P signs, with sample text and no app to read.
+    /// Nothing is put on show. The signs are pressed as the pointer would
+    /// press them, and what follows is noted.
+    func sentenceSignSelfTest() -> String {
+        let sample = "Send me the favorite report in order to finish it today. The color is fine. It is here."
+        let savedKeys = dismissedKeys
+        settings.signsForNow = true
+        sentenceSigns.isQuiet = true
+        defer {
+            settings.signsForNow = nil
+            sentenceSigns.isQuiet = false
+            hideOverlays()
+            dismissedKeys = savedKeys
         }
+        let analysis = analyser.analyse(
+            sample,
+            tone: .poshPolite,
+            options: AnalysisOptions(includeSentenceRewrites: false)
+        )
+        currentText = sample
+        currentAnalysis = analysis
+        currentSuggestions = analysis.suggestions.filter { $0.kind != .sentence }
+        groupSentences()
+        guard let many = sentenceGroups.first(where: { $0.fixes.count > 1 }),
+              let one = sentenceGroups.first(where: { $0.fixes.count == 1 && $0.suggestions.count == 1 }),
+              let expected = analyser.correction(of: many, in: sample) else {
+            return "sentence-signs:FAIL the sample has no sentence with several suggestions and one with a single one"
+        }
+        // Made-up places on screen: one line of text, well away from anything real.
+        lastElementFrame = CGRect(x: 180, y: 280, width: 1_000, height: 60)
+        issueRects = currentSuggestions.enumerated().map { index, suggestion in
+            (suggestion.id, CGRect(x: 200 + CGFloat(index) * 70, y: 300, width: 50, height: 17))
+        }
+        sentenceStarts = sentenceGroups.enumerated().map { index, group in
+            (
+                key: group.sentence.location,
+                letter: CGRect(x: 200 + CGFloat(index) * 320, y: 300, width: 9, height: 17)
+            )
+        }
+        showSigns()
+        let shown = sentenceSigns.count
+        let manyKey = many.sentence.location
+
+        // A press that slides off the sign before letting go does nothing.
+        sentenceSigns.press(manyKey, releasingInside: false)
+        let slipIgnored = !card.isVisible && openSign == nil
+
+        // A click opens the whole sentence, put right, and lights its words.
+        sentenceSigns.press(manyKey)
+        let opened = card.isVisible && openSign == manyKey
+            && openCorrection?.replacement == expected.replacement
+            && litSuggestionIDs == Set(many.fixes.map(\.id))
+
+        // Clicking the wording would put all of it in, over the whole sentence.
+        var applied: WritingSuggestion?
+        let realAccept = card.onAccept
+        card.onAccept = { applied = $0 }
+        card.performAccept()
+        card.onAccept = realAccept
+        let appliesAll = applied?.range == many.extent && applied?.replacement == expected.replacement
+        dismissPopup()
+
+        // A second click on the sign closes the card again.
+        sentenceSigns.press(manyKey)
+        let reopened = card.isVisible
+        sentenceSigns.press(manyKey)
+        let closes = reopened && !card.isVisible && openSign == nil
+
+        // A sentence with one suggestion shows that suggestion's own card.
+        sentenceSigns.press(one.sentence.location)
+        let single = card.isVisible && openSign == one.sentence.location && openCorrection == nil
+            && litSuggestionIDs == Set(one.suggestions.map(\.id))
+
+        // A click anywhere in the other app closes it.
+        clickedElsewhere()
+        let clickAway = !card.isVisible && openSign == nil
+
+        // Dismiss on the whole sentence takes away everything in it, and its sign.
+        sentenceSigns.press(manyKey)
+        let before = currentSuggestions.count
+        if let whole = openCorrection {
+            card.hide()
+            dismiss(whole)
+        }
+        let dismissed = currentSuggestions.count == before - many.suggestions.count
+            && sentenceSigns.frame(of: manyKey) == nil && sentenceSigns.count == shown - 1
+            && wholeSentenceIsGone(many)
+
+        // Switched off in the menu, there are no signs.
+        settings.signsForNow = false
+        showSigns()
+        let offHides = !sentenceSigns.isVisible
+
+        return "sentence-signs:shown=\(shown) slip-ignored=\(slipIgnored) opens=\(opened)"
+            + " applies-all=\(appliesAll) second-click-closes=\(closes) one-suggestion=\(single)"
+            + " click-away-closes=\(clickAway) dismiss-all=\(dismissed) off=\(offHides)"
+            + " → \(expected.replacement)"
+    }
+
+    /// Whether nothing of a dismissed sentence is on show any longer.
+    private func wholeSentenceIsGone(_ group: SentenceGroup) -> Bool {
+        let ids = Set(group.suggestions.map(\.id))
+        return !currentSuggestions.contains { ids.contains($0.id) }
+            && !issueRects.contains { ids.contains($0.0) }
+            && !sentenceGroups.contains { $0.sentence == group.sentence }
     }
 }

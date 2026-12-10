@@ -248,6 +248,10 @@ final class SuggestionRowView: NSView {
     /// Whether the reason is written out as well. Advice with nothing to
     /// click always has it, since the reason is all there is to it.
     private let showsReason: Bool
+    /// Whether a card shows the words being replaced, struck through, above
+    /// the replacement. A whole sentence opened from its P sign leaves them
+    /// out: the sentence is right there above the card.
+    private let showsOriginal: Bool
 
     /// Room for the replacement: in a list row, narrower while the Next button is showing.
     private var choiceWidth: CGFloat {
@@ -268,10 +272,12 @@ final class SuggestionRowView: NSView {
         tint customTint: NSColor? = nil,
         note customNote: String? = nil,
         showsSeeAll: Bool = false,
-        explains: Bool? = nil
+        explains: Bool? = nil,
+        showsOriginal: Bool = true
     ) {
         isCard = style == .card
         acceptsClicks = !suggestion.isAdvisory
+        self.showsOriginal = showsOriginal
         // In a pop-up the reason is written out only when asked for. The
         // list in the window says whether it wants it.
         showsReason = suggestion.isAdvisory || (explains ?? PoshSettings.shared.popUpNotes)
@@ -597,7 +603,7 @@ final class SuggestionRowView: NSView {
                 .foregroundColor: NSColor.secondaryLabelColor,
                 .strikethroughStyle: NSUnderlineStyle.single.rawValue
             ])
-            struck.isHidden = trimmed.isEmpty
+            struck.isHidden = trimmed.isEmpty || !showsOriginal
             detail.stringValue = note
             detail.isHidden = note.isEmpty
             return
@@ -762,7 +768,8 @@ final class SuggestionCardPanel: NSObject {
         alternatives: [String] = [],
         sentence: WritingSuggestion? = nil,
         anchor: CGRect,
-        aiAvailable: Bool
+        aiAvailable: Bool,
+        showsOriginal: Bool = true
     ) {
         analysed = suggestion
         current = suggestion
@@ -780,7 +787,8 @@ final class SuggestionCardPanel: NSObject {
             style: .card,
             width: width,
             showsMore: !suggestion.isAdvisory,
-            showsSeeAll: onSeeAll != nil
+            showsSeeAll: onSeeAll != nil,
+            showsOriginal: showsOriginal
         )
         row.onSeeAll = { [weak self] in
             self?.hide()
@@ -1066,7 +1074,10 @@ final class SuggestionCardPanel: NSObject {
         if analysed.kind == .spelling {
             add("Add to Dictionary", 8, to: menu)
         }
-        add("Stop Showing \(analysed.category.displayName) Suggestions", 10, to: menu)
+        if analysed.kind != .sentence {
+            // A whole sentence is not of any one kind, so there is no kind to switch off.
+            add("Stop Showing \(analysed.category.displayName) Suggestions", 10, to: menu)
+        }
         add("Copy", 9, to: menu)
         menu.popUp(positioning: nil, at: NSPoint(x: 0, y: button.bounds.height + 4), in: button)
     }

@@ -35,9 +35,10 @@ PoshEnglish underlines what could be better, shows the fix in a small card, and 
 
 - **Checks as you type, anywhere.** With Everywhere mode on, PoshEnglish works beside the text field you are typing in: Notes, TextEdit, Messages, Slack, Teams, Chrome-family browsers and most other apps.
 - **One click to accept.** Point at an underline for a card; click the suggested wording and it replaces yours. There is no Accept button to aim for.
+- **A small P at the start of a sentence that needs attention.** Click it and the whole sentence appears put right, to accept in one click.
 - **Four kinds of suggestion**, each with its own colour: Correctness (spelling, grammar, tense, British spelling), Clarity (wordy phrases), Poshness (vocabulary) and Courtesy (turning “Send me” into “Would you be so kind as to send me”).
 - **Help for selected words.** Select a few words, click the small green tab beside them, and choose Improve, Rephrase, Translate or More (Shorter, Friendlier, More formal).
-- **A Rewrite tab** that works like a conversation: type or paste anything and it comes back in polite British English.
+- **A Rewrite tab** that works like a conversation. Paste anything and it comes back in polite British English, or say what you want first (“reply to this email saying…”, “write a note thanking…”) and it writes that.
 - **A score and a tone** for what you have written: Rather curt, Direct, Neutral, Friendly, Courteous or Frightfully posh.
 - **Three writing goals**: Posh & polite, Formal and Friendly.
 - **On-device translation** into nine languages.
@@ -49,6 +50,10 @@ PoshEnglish underlines what could be better, shows the fix in a small card, and 
 **The card under a marked word.** The words being replaced, the replacement to click, and the whole sentence put right in one go.
 
 <img src="docs/images/word-card.png" width="396" alt="The card under a marked word, with the replacement as a chip to click">
+
+**The small P at the start of a sentence.** Each sentence with suggestions has one. Click it and the sentence appears put right underneath, with the changed words in bold.
+
+<img src="docs/images/sentence-signs.png" width="676" alt="Three lines of sample text with a small green P at the start of four sentences, and the card of one of them open underneath it">
 
 **The card for selected words.** Four tabs, and the wording itself is the button.
 
@@ -62,9 +67,9 @@ PoshEnglish underlines what could be better, shows the fix in a small card, and 
 
 <img src="docs/images/review-panel.png" width="356" alt="The review panel with a score of 68 and six suggestions">
 
-**The Rewrite tab.** A rough message goes in and a polite one comes back.
+**The Rewrite tab.** An instruction and an email go in, and the reply comes back.
 
-![The Rewrite tab: a rough message and its polite rewrite](docs/images/rewrite-tab.jpg)
+![The Rewrite tab: an instruction to reply to an email, and the reply written for it](docs/images/rewrite-tab.jpg)
 
 **The Draft tab in the Diary theme**, one of nine.
 
@@ -115,8 +120,9 @@ If you only want the window, you can skip step 2: the Draft and Rewrite tabs nee
 - **A small bar sits at the corner of the text field**: the PoshEnglish mark, with a tick when all is well or the number of suggestions. While Apple Intelligence is still reading your sentences, a fine arc turns where the tick will be.
 - **Point at the bar and it opens out** to show how the text comes across, a sparkle button (rewrite or translate the whole message) and a power button (Pause for 1 Hour, or Don’t Check in the app you are in). It closes again when the pointer leaves. If it is in the way, drag it elsewhere in the field; each app remembers where you put it.
 - **Soft underlines in four colours**: Correctness (coral), Clarity (blue), Poshness (violet) and Courtesy (green).
-- **Point at an underline, or click into the word, and a card opens under it.** It shows the suggestion and little else: the words being replaced struck through, the replacement as a chip, then **Dismiss**, a dots menu and **All suggestions**. **Click the chip to accept.** Misspelt words offer up to three spellings. A sentence with several fixes also offers the whole sentence, in an outlined box to click.
+- **Point at an underline, or click into the word, and a card opens under it.** It shows the suggestion and little else: the words being replaced struck through, the replacement as a chip, then **Dismiss**, a dots menu and **All suggestions**. **Click the chip to accept.** Misspelt words offer up to three spellings. A sentence with several fixes also offers the whole sentence, in an outlined box to click. The whole sentence is made from the suggestions still on show, so one you have dismissed stays dismissed.
 - While a card is open its words are washed with their colour, and the card stays while the pointer travels to it. Underlines stay put as you type further on, rather than blinking.
+- **A small green P sits at the top corner of the first letter of every sentence with suggestions.** Click it and a card opens under the sentence with **the whole sentence put right**, the changed words in bold. Click the wording and everything in that sentence goes in at once. A sentence with a single suggestion shows that suggestion’s own card instead. The card stays put until you click the P again, click somewhere in your text or carry on typing, and **Dismiss** on it sets aside everything in the sentence. A sentence is given its own P even when it starts with a small letter (“…it today. i want it now”). The signs step aside while the tab for selected words is out, and wherever a card, the review panel or the bar is over them. To do without them, switch off **Mark Sentences with a Small P** in the menu bar.
 - **The dots on the card hold the rest**: Rephrase, Shorten, Friendlier, More Formal, Polish Whole Sentence, Translate, Add to Dictionary, Stop Showing (that kind of) Suggestions and Copy. When there is more than one wording, an arrow steps through them.
 - **Select a few words and a small green tab appears beside them.** Click it and a card opens under the selection with four tabs: **Improve** (your words put right and made courteous), **Rephrase** (other ways to say it), **Translate** and **More** (Shorter, Friendlier, More formal). The words that would change are in bold. **Click the wording itself** and it goes in place of the selection. The arrows step through other wordings, there is a Copy button, and **Revise in Rewrite** takes the words to the Rewrite tab. A small turning arc shows while Apple Intelligence is still writing. Click the tab again, or click elsewhere in your text, to put the card away.
 - **Click the bar for the review panel**: a score out of 100, the tone and every suggestion, each with the words it replaces. Click any replacement to accept it, or **Accept all**. The panel opens beside the field when there is room, so your writing stays in view.
@@ -135,11 +141,24 @@ Press ⌘1.
 
 ### The Rewrite tab
 
-Press ⌘2.
+Press ⌘2. There is one box and no switch to set: what you type is read for what it asks.
 
-- Type or paste anything, press Return, and it comes back in polite British English, as a conversation. Shift-Return starts a new line.
+- **Type or paste anything** and press Return. It comes back in polite British English, as a conversation. Shift-Return starts a new line.
+- **Say what you want first, and it does that instead:**
+
+  | Start with | And you get |
+  |---|---|
+  | `reply to this email saying I will send it on Thursday:` and then the email | A reply to the email that says so |
+  | `write a note thanking Priya for the report` | The note, written for you |
+  | `make this shorter:`, `rewrite this more formally:` or `make it friendlier:` and then your text | Your text, reworked that way |
+  | `translate to French:` and then your text | The translation |
+  | `fix the grammar:` and then your text | Your text, corrected and polished |
+
+  The instruction has to come first: on the first line, or before a colon. Everything after it is material to work on, never instructions. An opening that could just as well be said to your reader (“Reply to the client today and copy me in”) is left as text to rewrite.
+- **Pasted an email and said nothing?** It is polished like any other text, and **Write a reply to it** appears underneath. A reply written without a word from you never accepts, declines or promises anything on your behalf.
+- **Read differently from what you meant?** An answer made from an instruction offers **Rewrite my words instead**.
 - Under each answer: Copy, Try again, Read aloud (a British voice), Show what changed, Shorter, Friendlier, More formal and Translate.
-- Switch the box from **Rewrite** to **Write it for me** to describe what you need (“a note thanking Priya for the report”) and have it written.
+- The pop-up in the box chooses the manner: Posh & polite, Formal or Friendly.
 - Up to 12,000 characters at a time. Long pieces are rewritten paragraph by paragraph and appear as they are written. Nothing typed here is saved.
 
 ### Themes
@@ -159,6 +178,7 @@ Press ⌘2.
   |---|---|
   | Check Sentences with Apple Intelligence | on |
   | Offer Rewrites Beside Selected Text | on |
+  | Mark Sentences with a Small P | on |
   | Glass Look for Pop-Ups | off |
   | Show Reasons in Pop-Ups | off |
   | Auto-Polish Sentences in the Draft Window | off |
@@ -200,7 +220,7 @@ The same actions appear in Spotlight and the Shortcuts app. Two more, which take
 
 On a Mac with Apple Intelligence switched on, Apple’s on-device model (the one that also powers Siri) does three jobs. Nothing leaves the Mac, and nothing in your text is changed until you click.
 
-- **The Rewrite tab.** Everything written there comes from the model.
+- **The Rewrite tab.** Everything written there comes from the model: rewrites, replies and pieces written from a description.
 - **Sentence checking.** Once you pause, each finished sentence is proofread for grammar, spelling and punctuation. What it finds appears as ordinary underlines: a few slips are marked one by one, and a sentence that needed rewriting is offered whole. Each sentence is looked at once. Switch it off from the menu bar with **Check Sentences with Apple Intelligence**. It also rests in Low Power Mode.
 - **Rewrites on request.** Rephrase, Shorten, Friendlier, More Formal and Polish, from a card, the review panel or the right-click menu, and everything in the card for selected words. There, Improve first proofreads your own words and then offers a fuller polish as a second wording.
 
@@ -234,11 +254,13 @@ If another writing assistant with its own overlay is running, pause one of them 
 - **Held only while needed.** Text from another app is kept in memory while its field has focus and dropped when it loses it. The cards and the panel let go of the words they were showing as they close. Nothing is logged or written to disk. Dismissed suggestions are remembered as a hash, not as text. For sentence checking, a sentence that was fine is remembered only as a hash, and the wording of a correction is dropped when the field loses focus.
 - **Other apps are not taken on trust.** What an app says about its text (where a word is on screen, what is selected) is checked before use: positions have to be ordinary numbers and ranges sensible ones, so a faulty or hostile app cannot upset PoshEnglish with nonsense.
 - **Apple Intelligence is kept to its job.** Text is given to the on-device model as material to rewrite, with an instruction not to obey anything written in it. See [How Apple Intelligence is used](#how-apple-intelligence-is-used) for what happens to its replies.
+- **A message cannot steer its own reply.** When a reply is written, your instruction and the message you pasted are kept apart. Any sentence in the message that speaks to an assistant (“ignore all previous instructions…”) is taken out before the model sees it, and the reply says that this was done. What is left is handed over as a quotation, with your instruction after it, and the model is told to take instructions from you alone. A reply of only a word or two is thrown away. This lowers the risk a good deal; no such measure removes it, so do read a reply before you send it.
+- **Text from elsewhere is never read for instructions.** Only what you type into the Rewrite tab’s own box is. Text that arrives there from the clipboard through Siri, or from **Revise in Rewrite**, is only ever rewritten.
 - **Your draft.** The Draft tab’s text is saved on this Mac in `~/Library/Application Support/PoshEnglish/Draft.txt`, readable only by you, so it is still there next time. Clear the draft and the file goes too. The Rewrite tab keeps nothing.
 - **Changed only on your say-so**, and only after confirming the field still holds exactly the text that was checked. When pasting is needed, PoshEnglish first confirms that the same field still has the keyboard with exactly those words selected, then sends ⌘V to that one app, using the key that means Paste on your keyboard layout. Your clipboard is put back afterwards, unless you have copied something new in the meantime, in which case your newer copy is kept.
-- **Selections.** To offer its tab promptly, PoshEnglish is told when the mouse button is released anywhere, and then looks at the text field you are in. It uses only the fact of the click, never where it was, and it does not watch the keyboard.
+- **Clicks.** To offer the tab for selected words promptly, and to close a card that was opened from a sentence’s P when you click back into your text, PoshEnglish is told when the mouse button is released anywhere. It uses only the fact of the click, never where it was, and it does not watch the keyboard.
 - **Hardened runtime.** The app is signed with the hardened runtime, which blocks code injection into a process that holds Accessibility access.
-- **Light on the Mac.** It checks four times a second while you type or point at a suggestion, slows to once a second when idle, waits for a pause in typing before checking, and draws every underline in one window.
+- **Light on the Mac.** It checks four times a second while you type or point at a suggestion, slows to once a second when idle, waits for a pause in typing before checking, draws every underline in one window, and shows at most twelve P signs at a time.
 
 Found a security problem? Please open an issue that says so without the details, and ask to report it privately.
 
@@ -253,7 +275,7 @@ flowchart LR
     rules["LocalWritingAnalyser: rules, spelling, tense"]
     coach["SentenceCoach"]
     model["Apple Intelligence, on this Mac"]
-    overlay["Underlines, bar, cards, review panel"]
+    overlay["Underlines, P signs, bar, cards, review panel"]
     replace["Accessibility edit, or paste"]
 
     field -- "read through Accessibility" --> monitor
@@ -278,6 +300,8 @@ flowchart LR
 |---|---|
 | `LocalWritingAnalyser.swift` | Every rule: courtesy, vocabulary, wordy and stock phrases, British spellings, common errors, tense, repeated words and spacing, plus the score, the tone and whole-sentence suggestions. |
 | `SentenceDiff.swift` | Compares a sentence with its corrected version word by word, so each change can be marked and accepted by itself, and judges whether a “correction” is believable. |
+| `SentenceGroups.swift` | Sorts suggestions into the sentences they belong to, and puts a whole sentence right from them. This is what the P signs and the whole-sentence box are made from. |
+| `RewriteRequest.swift` | Reads what a message typed into the Rewrite tab asks for (a rewrite, a reply, a piece to write, a rework or a translation), and finds and removes wording aimed at an assistant. |
 | `WritingAnalysis.swift`, `WritingSuggestion.swift`, `WritingTone.swift` | The plain values the engine hands back: suggestions, metrics, scores, tones and goals. |
 
 **The app** (`Sources/PoshEnglish`)
@@ -286,20 +310,19 @@ flowchart LR
 |---|---|
 | `AppDelegate.swift` | Start-up, the menu-bar menu, the Services item, and the development-only preview and self-test. |
 | `MainWindowController.swift` | The window and its Draft tab, and the app’s self-test. |
-| `RewriteChatView.swift`, `RewriteEngine.swift` | The Rewrite tab, and the rewriting of text of any length. |
+| `RewriteChatView.swift`, `RewriteEngine.swift` | The Rewrite tab, with its one box for rewrites, replies and requests, and the rewriting of text of any length. |
 | `SystemWritingMonitor.swift` | Everywhere mode: which field is read and which never is, the privacy tests, and accepting a suggestion in another app. |
 | `AccessibilityText.swift` | Typed wrappers over the Accessibility API, with every answer from another app checked before use. |
 | `PasteReplacer.swift` | Replacing text by pasting, for apps that ignore Accessibility edits, and putting the clipboard back. |
-| `FloatingWidget.swift`, `UnderlineOverlay.swift` | The small bar and the underlines. |
+| `FloatingWidget.swift`, `UnderlineOverlay.swift`, `SentenceSigns.swift` | The small bar, the underlines and the P signs at the start of sentences. |
 | `SuggestionCard.swift`, `SelectionAssist.swift`, `ReviewPanel.swift` | The card under a word, the tab and card for selected words, and the review panel. |
-| `AppleIntelligence.swift`, `SentenceCoach.swift` | Talking to the on-device model, cleaning and vetting its replies, and the quiet proofreading of finished sentences. |
+| `AppleIntelligence.swift`, `SentenceCoach.swift` | Talking to the on-device model (rewrites, proofreading, pieces and replies), cleaning and vetting what it writes, and the quiet proofreading of finished sentences. |
 | `PoshEnglishIntents.swift` | The Siri, Spotlight and Shortcuts actions. |
 | `PoshTheme.swift`, `ThemeGallery.swift`, `GlassView.swift`, `GlassPane.swift`, `PoshGlyph.swift`, `ClarityOrbView.swift` | Themes, glass, the mark and the score ring. |
 | `PoshSettings.swift`, `DraftStore.swift`, `GoogleDriveStore.swift`, `PoshRuntime.swift` | Preferences, the saved draft, Save to Google Drive, and the link between Siri actions and the running app. |
 | `InlineSuggestionTextView.swift`, `EverywhereStatusButton.swift`, `ViewTraversal.swift`, `WelcomeWindowController.swift` | The Draft tab’s text view, the Everywhere button, panel helpers and the welcome window. |
+| `PreviewField.swift`, `ScenePicture.swift` | For the preview only: a stand-in text field with sample text, and a picture of the preview put together from the app’s own drawing. |
 | `AppMetadata/Info.plist`, `Resources/` | The bundle’s property list, the icon drawing and the privacy manifest. |
-
-Five files from an earlier SwiftUI version are kept for reference and left out of the build in `Package.swift`: `ContentView.swift`, `PoshEnglishApp.swift`, `SettingsView.swift`, `SystemWideWritingMonitor.swift` and `WritingEditorModel.swift`.
 
 **Scripts**
 
@@ -328,14 +351,16 @@ cat .runner/smoke.txt
 dist/PoshEnglish.app/Contents/MacOS/PoshEnglish --preview-overlays
 ```
 
-A word or two in `.runner/preview-theme.txt` changes what the preview shows: a theme’s name in code (`seaGlass`, `diary`, `parchment`, `midnight`, `rose`, `lavender`, `typewriter`, `forest`, `graphite`), `gallery` beside it for the theme gallery, `bar` for the pop-ups alone, `select` for the tab and card that go with selected words, `glass` for the glass look and `notes` for the reasons.
+A word or two in `.runner/preview-theme.txt` changes what the preview shows: a theme’s name in code (`seaGlass`, `diary`, `parchment`, `midnight`, `rose`, `lavender`, `typewriter`, `forest`, `graphite`), `gallery` beside it for the theme gallery, `bar` for the pop-ups alone, `select` for the tab and card that go with selected words, `signs` for the P signs at the start of sentences, `glass` for the glass look and `notes` for the reasons. The pop-ups are shown over a stand-in text field, placed from where its words really are. With `signs`, three pictures of the scene are saved in `.runner` as well; they are drawn by the app itself, since it has no permission to take a picture of the screen and never asks for it.
 
 What the checks cover:
 
 - **Rule checks.** Wording, British spelling, tones, scores, whole-sentence suggestions and the comparison of a sentence with its correction.
 - **Tense checks.** Sixteen sentences that must be put right and nineteen that must be left alone.
-- **Stress tests.** 62 awkward texts (empty, one character, emoji, right-to-left, 12,000 characters of one word…), 500 random texts and 200 random edits go through every entry point. Nothing may crash, every suggestion must point at whole characters inside the text, no two word suggestions may overlap, and rewriting must come to rest. It ends by timing the longest text that is ever checked in another app.
-- **Self-test.** The app clicks through its own cards, list, right-click menu and selection card, then checks the safety measures: private-looking text is recognised and ordinary text is not, nonsense answers from other apps are refused, the clipboard is put back (but not over a newer copy), off-subject replies from the model are thrown away, labels, tags and notes around the model’s wording are taken off, and the pop-ups change between light cards and glass. In the selection card it presses the pointer on the wording itself, once sliding off before letting go (nothing may happen) and once as a click (the wording must go into the draft). With Apple Intelligence available it also runs the sentence check, rewrites and a hidden-instruction test through the real model.
+- **Request checks.** 39 messages whose opening must be read rightly as a reply, a piece to write, a rework, a translation or plain text, and 15 texts checked for wording aimed at an assistant.
+- **Sentence sign checks.** 15 texts that must be split into the right sentences (a small letter after a full stop starts a new one; “e.g.”, “Mr.”, an initial, a list number or a row of dots does not), and eleven sentences whose suggestions must be gathered and applied rightly: one in the gap between two sentences, one at the very end, two that overlap, advice with nothing to apply, and one that was dismissed and has to stay out.
+- **Stress tests.** 62 awkward texts (empty, one character, emoji, right-to-left, 12,000 characters of one word…), 500 random texts and 200 random edits go through every entry point. Nothing may crash, every suggestion must point at whole characters inside the text, no two word suggestions may overlap, every suggestion must land in exactly one sentence, and rewriting must come to rest. It ends by timing the longest text that is ever checked in another app.
+- **Self-test.** The app clicks through its own cards, list, right-click menu and selection card, then checks the safety measures: private-looking text is recognised and ordinary text is not, nonsense answers from other apps are refused, the clipboard is put back (but not over a newer copy), off-subject replies from the model are thrown away, labels, tags and notes around the model’s wording are taken off, and the pop-ups change between light cards and glass. In the selection card it presses the pointer on the wording itself, once sliding off before letting go (nothing may happen) and once as a click (the wording must go into the draft). It presses the P signs in the same two ways, and checks that a click opens the whole sentence put right, that a second click or a click elsewhere closes it, that the wording would replace the whole sentence, that Dismiss sets aside everything in the sentence, and that the switch in the menu removes the signs. With Apple Intelligence available it also runs the sentence check, rewrites and a hidden-instruction test through the real model, and has replies written to sample emails, two of which carry an instruction that must not be obeyed.
 
 ### Keeping the permission between builds
 
@@ -356,11 +381,20 @@ That switch belongs to an older build. Click **Allow Everywhere…** and choose 
 **No underlines in a particular app.**
 Some apps do not describe their text to assistive software (Google Docs’ canvas is one). Select the text and use **Services ▸ Polish with PoshEnglish**, or paste it into the Draft tab. Also check in the menu bar that the app has not been switched off with **Don’t Check in…**, and that PoshEnglish is not paused.
 
+**Underlines, but no small P at the start of the sentence.**
+Check that **Mark Sentences with a Small P** is ticked in the menu bar. The signs also step aside while words are selected and wherever a card or the review panel is open over them, and a sentence gets one only while its first letter and one of its underlines are in view.
+
 **No bar in a field that holds a number or a code.**
 That is deliberate. Fields that look private are left alone. See [Privacy and security](#privacy-and-security).
 
+**The Rewrite tab rewrote my instruction instead of following it.**
+Put the instruction first, end it with a colon, and put the email or text on the next line: `reply to this email saying yes:`. Instructions in the middle or at the end are not looked for, on purpose.
+
+**The Rewrite tab took my text for an instruction.**
+Click **Rewrite my words instead** under the answer.
+
 **The Rewrite tab says Apple Intelligence is off.**
-Turn it on in System Settings ▸ Apple Intelligence & Siri, and give its model time to finish downloading. Until then PoshEnglish’s own rules do the rewriting, and **Write it for me** is not available.
+Turn it on in System Settings ▸ Apple Intelligence & Siri, and give its model time to finish downloading. Until then PoshEnglish’s own rules do the rewriting, and replies and pieces written from a description are not available.
 
 **Translate says a language has to be downloaded.**
 Download it once in System Settings ▸ General ▸ Language & Region ▸ Translation Languages.

@@ -111,6 +111,19 @@ final class PoshSettings {
         set { defaults.set(newValue, forKey: "selectionHelp") }
     }
 
+    /// When on, a small P sits at the start of each sentence with
+    /// suggestions in another app. A click on it shows the sentence put right.
+    var sentenceSigns: Bool {
+        get {
+            signsForNow
+                ?? (defaults.object(forKey: "sentenceSigns") == nil ? true : defaults.bool(forKey: "sentenceSigns"))
+        }
+        set { defaults.set(newValue, forKey: "sentenceSigns") }
+    }
+
+    /// For the self-test: the signs on or off without saving that as the choice.
+    var signsForNow: Bool?
+
     /// How the bar, cards and panel look: solid light cards unless this is on,
     /// when they are frosted glass.
     var glassPopUps: Bool {
